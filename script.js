@@ -19,7 +19,244 @@ const gameState = {
     maxMp: 50,
     xp: 0,
     maxXp: 100,
+    player: null,
+    enemies: [],
+    turrets: [],
+    projectiles: [],
 };
+
+// ═══ GAME ENTITIES ═══
+class Player {
+    constructor(x, y, agent) {
+        this.x = x;
+        this.y = y;
+        this.agent = agent;
+        this.width = 40;
+        this.height = 40;
+        this.speed = 3;
+        this.radius = 20;
+        this.hp = agent.stats.hp;
+        this.maxHp = agent.stats.hp;
+        this.attackRange = 100;
+        this.attackDamage = agent.stats.atk;
+    }
+
+    update(keys) {
+        // Movement
+        if (keys['arrowup'] || keys['w']) this.y -= this.speed;
+        if (keys['arrowdown'] || keys['s']) this.y += this.speed;
+        if (keys['arrowleft'] || keys['a']) this.x -= this.speed;
+        if (keys['arrowright'] || keys['d']) this.x += this.speed;
+
+        // Keep player in bounds
+        const padding = 50;
+        if (this.x < padding) this.x = padding;
+        if (this.x > canvas.width - padding) this.x = canvas.width - padding;
+        if (this.y < padding) this.y = padding;
+        if (this.y > canvas.height - padding) this.y = canvas.height - padding;
+    }
+
+    draw(ctx) {
+        // Draw player
+        ctx.fillStyle = this.agent.color;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Draw emoji
+        ctx.font = 'bold 24px Arial';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(this.agent.emoji, this.x, this.y);
+
+        // Draw HP bar
+        const barWidth = 50;
+        const barHeight = 4;
+        ctx.fillStyle = '#333';
+        ctx.fillRect(this.x - barWidth / 2, this.y - this.radius - 15, barWidth, barHeight);
+
+        const healthPercent = this.hp / this.maxHp;
+        ctx.fillStyle = '#0dde7c';
+        ctx.fillRect(this.x - barWidth / 2, this.y - this.radius - 15, barWidth * healthPercent, barHeight);
+    }
+
+    distanceTo(entity) {
+        const dx = this.x - entity.x;
+        const dy = this.y - entity.y;
+        return Math.sqrt(dx * dx + dy * dy);
+    }
+}
+
+class Enemy {
+    constructor(x, y, type = 'minion') {
+        this.x = x;
+        this.y = y;
+        this.type = type; // 'minion', 'knight', 'mage'
+        this.width = 30;
+        this.height = 30;
+        this.radius = 15;
+        this.speed = 1.5;
+        this.hp = type === 'minion' ? 20 : type === 'knight' ? 40 : 30;
+        this.maxHp = this.hp;
+        this.damage = type === 'minion' ? 5 : type === 'knight' ? 10 : 8;
+        this.attackRange = 60;
+        this.attackCooldown = 0;
+        this.color = '#e84057';
+        this.emoji = type === 'minion' ? '👹' : type === 'knight' ? '🗡️' : '🔮';
+        this.gold = type === 'minion' ? 10 : type === 'knight' ? 25 : 20;
+    }
+
+    update(player) {
+        // Simple AI: move towards player
+        const dx = player.x - this.x;
+        const dy = player.y - this.y;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+
+        if (distance > 0) {
+            this.x += (dx / distance) * this.speed;
+            this.y += (dy / distance) * this.speed;
+        }
+
+        // Attack cooldown
+        if (this.attackCooldown > 0) this.attackCooldown--;
+    }
+
+    draw(ctx) {
+        // Draw enemy circle
+        ctx.fillStyle = this.color;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Draw emoji
+        ctx.font = 'bold 18px Arial';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(this.emoji, this.x, this.y);
+
+        // Draw HP bar
+        const barWidth = 40;
+        const barHeight = 3;
+        ctx.fillStyle = '#333';
+        ctx.fillRect(this.x - barWidth / 2, this.y - this.radius - 12, barWidth, barHeight);
+
+        const healthPercent = this.hp / this.maxHp;
+        ctx.fillStyle = '#e84057';
+        ctx.fillRect(this.x - barWidth / 2, this.y - this.radius - 12, barWidth * healthPercent, barHeight);
+    }
+
+    canAttack() {
+        return this.attackCooldown <= 0;
+    }
+
+    attack() {
+        this.attackCooldown = 60; // 1 second at 60 FPS
+    }
+}
+
+class Turret {
+    constructor(x, y) {
+        this.x = x;
+        this.y = y;
+        this.width = 35;
+        this.height = 35;
+        this.radius = 17;
+        this.hp = 150;
+        this.maxHp = 150;
+        this.attackRange = 250;
+        this.attackDamage = 15;
+        this.attackCooldown = 0;
+        this.color = '#c89b3c';
+    }
+
+    update() {
+        if (this.attackCooldown > 0) this.attackCooldown--;
+    }
+
+    draw(ctx) {
+        // Draw tower base
+        ctx.fillStyle = this.color;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Draw outline
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Draw tower emoji
+        ctx.font = 'bold 20px Arial';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#000';
+        ctx.fillText('🏯', this.x, this.y);
+
+        // Draw attack range (faint)
+        ctx.strokeStyle = 'rgba(200, 155, 60, 0.1)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.attackRange, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Draw HP bar
+        const barWidth = 40;
+        const barHeight = 3;
+        ctx.fillStyle = '#333';
+        ctx.fillRect(this.x - barWidth / 2, this.y - this.radius - 12, barWidth, barHeight);
+
+        const healthPercent = this.hp / this.maxHp;
+        ctx.fillStyle = '#c89b3c';
+        ctx.fillRect(this.x - barWidth / 2, this.y - this.radius - 12, barWidth * healthPercent, barHeight);
+    }
+
+    canAttack() {
+        return this.attackCooldown <= 0;
+    }
+
+    attack() {
+        this.attackCooldown = 90; // 1.5 seconds at 60 FPS
+    }
+}
+
+class Projectile {
+    constructor(x, y, targetX, targetY, damage, color = '#0dde7c') {
+        this.x = x;
+        this.y = y;
+        this.targetX = targetX;
+        this.targetY = targetY;
+        this.damage = damage;
+        this.color = color;
+        this.speed = 5;
+        this.radius = 5;
+
+        const dx = targetX - x;
+        const dy = targetY - y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        this.vx = (dx / dist) * this.speed;
+        this.vy = (dy / dist) * this.speed;
+    }
+
+    update() {
+        this.x += this.vx;
+        this.y += this.vy;
+    }
+
+    draw(ctx) {
+        ctx.fillStyle = this.color;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    reachedTarget() {
+        const dx = this.targetX - this.x;
+        const dy = this.targetY - this.y;
+        return Math.sqrt(dx * dx + dy * dy) < 10;
+    }
+}
 
 // ═══ AGENT DATA ═══
 const AGENTS = [
@@ -124,6 +361,12 @@ const confirmBtn = document.getElementById('confirmBtn');
 const roster = document.getElementById('roster');
 const filters = document.getElementById('filters');
 
+// ═══ CANVAS SETUP ═══
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const minimapCanvas = document.getElementById('minimapCanvas');
+const minimapCtx = minimapCanvas.getContext('2d');
+
 // ═══ INITIALIZATION ═══
 window.addEventListener('DOMContentLoaded', () => {
     initializeGame();
@@ -174,8 +417,14 @@ function showScreen(screenName) {
     }
 }
 
+function renderMenu() {
+    // Menu is already rendered in HTML
+}
+
 function goToMenu() {
     showScreen('menu');
+    stopGameLoop();
+    gameState.gameStarted = false;
 }
 
 function goToSelection() {
@@ -188,12 +437,13 @@ function showRules() {
         '💰 COLLECT GOLD\n' +
         '⬆️ LEVEL UP\n' +
         '🏆 REACH THE BOSS\n\n' +
-        'Use Arrow Keys to move\n' +
+        'Arrow Keys or WASD to move\n' +
         'Q, W, E, R for abilities\n' +
-        'Mouse Click to attack');
+        'Click to attack\n' +
+        'Destroy turrets, defeat waves of enemies!');
 }
 
-// ��══ AGENT SELECTION ═══
+// ═══ AGENT SELECTION ═══
 function populateAgents() {
     roster.innerHTML = '';
     filters.innerHTML = '';
@@ -245,15 +495,6 @@ function selectAgent(agent) {
     document.getElementById('prevDesc').textContent = agent.desc;
 
     // Update stats
-    const statsHTML = agent.stats.map(stat => `
-        <div class="stat-row">
-            <div class="stat-label">${stat.label}</div>
-            <div class="stat-bar">
-                <div class="stat-fill" style="width: ${stat.value}%; background: ${agent.color}44;"></div>
-            </div>
-        </div>
-    `).join('');
-    
     const statsContainer = document.getElementById('prevStats');
     statsContainer.innerHTML = '';
     Object.entries(agent.stats).forEach(([key, value]) => {
@@ -269,13 +510,6 @@ function selectAgent(agent) {
     });
 
     // Update abilities
-    const abilitiesHTML = agent.abilities.map(ab => `
-        <div class="pabil">
-            <div class="pabil-key">${ab.key}</div>
-            <div><strong>${ab.name}</strong> ${ab.icon}</div>
-        </div>
-    `).join('');
-    
     const abilitiesContainer = document.getElementById('prevAbils');
     abilitiesContainer.innerHTML = agent.abilities.map(ab => `
         <div class="pabil">
@@ -347,7 +581,7 @@ function showSplashScreen() {
 function startGame() {
     const agent = gameState.selectedAgent;
     
-    // Set game stats
+    // Reset game state
     gameState.gameStarted = true;
     gameState.time = 0;
     gameState.level = 1;
@@ -360,6 +594,18 @@ function startGame() {
     gameState.maxMp = 50;
     gameState.xp = 0;
     gameState.maxXp = 100;
+    gameState.enemies = [];
+    gameState.turrets = [];
+    gameState.projectiles = [];
+
+    // Create player
+    gameState.player = new Player(canvas.width / 2, canvas.height / 2, agent);
+
+    // Create turrets on map
+    gameState.turrets.push(new Turret(150, 150));
+    gameState.turrets.push(new Turret(canvas.width - 150, 150));
+    gameState.turrets.push(new Turret(150, canvas.height - 150));
+    gameState.turrets.push(new Turret(canvas.width - 150, canvas.height - 150));
 
     // Update HUD
     document.getElementById('champPortrait').textContent = agent.emoji;
@@ -367,21 +613,34 @@ function startGame() {
 
     showScreen('game');
     initializeCanvas();
+    spawnWave();
     startGameLoop();
 }
-
-// ═══ CANVAS SETUP ═══
-const canvas = document.getElementById('gameCanvas');
-const ctx = canvas.getContext('2d');
-const minimapCanvas = document.getElementById('minimapCanvas');
-const minimapCtx = minimapCanvas.getContext('2d');
 
 function initializeCanvas() {
     canvas.width = window.innerWidth;
     canvas.height = window.innerHeight;
+    minimapCanvas.width = 120;
+    minimapCanvas.height = 120;
 }
 
 window.addEventListener('resize', initializeCanvas);
+
+// ═══ WAVE SPAWNING ═══
+function spawnWave() {
+    const waveSize = 3 + gameState.wave;
+    const enemyTypes = ['minion', 'minion', 'knight', 'mage'];
+
+    for (let i = 0; i < waveSize; i++) {
+        const angle = (i / waveSize) * Math.PI * 2;
+        const distance = 300;
+        const x = canvas.width / 2 + Math.cos(angle) * distance;
+        const y = canvas.height / 2 + Math.sin(angle) * distance;
+        const type = enemyTypes[Math.floor(Math.random() * enemyTypes.length)];
+        
+        gameState.enemies.push(new Enemy(x, y, type));
+    }
+}
 
 // ═══ GAME LOOP ═══
 let gameLoopId;
@@ -398,29 +657,116 @@ function stopGameLoop() {
 }
 
 function updateGame() {
-    if (!gameState.gameStarted) return;
+    if (!gameState.gameStarted || !gameState.player) return;
 
     gameState.time++;
 
-    // Update HUD values
+    // Update player
+    gameState.player.update(keys);
+
+    // Update enemies
+    gameState.enemies.forEach(enemy => {
+        enemy.update(gameState.player);
+
+        // Enemy attacks player
+        const distance = gameState.player.distanceTo(enemy);
+        if (distance < enemy.attackRange && enemy.canAttack()) {
+            gameState.player.hp -= enemy.damage;
+            if (gameState.player.hp < 0) gameState.player.hp = 0;
+            enemy.attack();
+        }
+    });
+
+    // Update turrets
+    gameState.turrets.forEach(turret => {
+        turret.update();
+
+        // Turret targets closest enemy
+        let closestEnemy = null;
+        let closestDist = turret.attackRange;
+
+        gameState.enemies.forEach(enemy => {
+            const dist = Math.sqrt((turret.x - enemy.x) ** 2 + (turret.y - enemy.y) ** 2);
+            if (dist < closestDist) {
+                closestEnemy = enemy;
+                closestDist = dist;
+            }
+        });
+
+        // Turret shoots
+        if (closestEnemy && turret.canAttack()) {
+            gameState.projectiles.push(new Projectile(turret.x, turret.y, closestEnemy.x, closestEnemy.y, turret.attackDamage, '#c89b3c'));
+            turret.attack();
+        }
+    });
+
+    // Update projectiles
+    gameState.projectiles = gameState.projectiles.filter(proj => {
+        proj.update();
+
+        // Check collision with enemies
+        gameState.enemies.forEach(enemy => {
+            const dist = Math.sqrt((proj.x - enemy.x) ** 2 + (proj.y - enemy.y) ** 2);
+            if (dist < proj.radius + enemy.radius) {
+                enemy.hp -= proj.damage;
+                proj.x = -1000; // Remove projectile
+            }
+        });
+
+        return proj.x > -100 && proj.x < canvas.width + 100;
+    });
+
+    // Remove dead enemies
+    gameState.enemies = gameState.enemies.filter(enemy => {
+        if (enemy.hp <= 0) {
+            gameState.gold += enemy.gold;
+            gameState.kills++;
+            gameState.xp += 10;
+            return false;
+        }
+        return true;
+    });
+
+    // Remove dead turrets
+    gameState.turrets = gameState.turrets.filter(turret => turret.hp > 0);
+
+    // Spawn new wave if all enemies defeated
+    if (gameState.enemies.length === 0 && gameState.time % 300 === 0) {
+        gameState.wave++;
+        document.getElementById('waveTag').textContent = `WAVE ${gameState.wave}`;
+        spawnWave();
+    }
+
+    // Level up
+    if (gameState.xp >= gameState.maxXp) {
+        gameState.level++;
+        gameState.xp = 0;
+        gameState.maxXp += 20;
+        gameState.player.hp = gameState.player.maxHp;
+    }
+
+    // Check if player died
+    if (gameState.player.hp <= 0) {
+        endGame();
+    }
+
+    // Update HUD
     const minutes = Math.floor(gameState.time / 3600);
     const seconds = Math.floor((gameState.time % 3600) / 60);
     document.getElementById('gameTimer').textContent = 
         `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+    document.getElementById('goldStat').textContent = `⚡ ${gameState.gold}`;
+    document.getElementById('killStat').textContent = `⚔ ${gameState.kills}`;
+    document.getElementById('levelStat').textContent = `LV ${gameState.level}`;
 
-    // Simulate gold gain
-    if (gameState.time % 30 === 0) {
-        gameState.gold += 5;
-        document.getElementById('goldStat').textContent = `⚡ ${gameState.gold}`;
-    }
-
-    // Update resource bars
     updateResourceBars();
     updateMinimap();
 }
 
 function updateResourceBars() {
-    const hpPercent = (gameState.hp / gameState.maxHp) * 100;
+    if (!gameState.player) return;
+
+    const hpPercent = (gameState.player.hp / gameState.player.maxHp) * 100;
     const mpPercent = (gameState.mp / gameState.maxMp) * 100;
     const xpPercent = (gameState.xp / gameState.maxXp) * 100;
 
@@ -428,7 +774,7 @@ function updateResourceBars() {
     document.getElementById('mpFill').style.width = mpPercent + '%';
     document.getElementById('xpFill').style.width = xpPercent + '%';
 
-    document.getElementById('hpVal').textContent = `${gameState.hp}/${gameState.maxHp}`;
+    document.getElementById('hpVal').textContent = `${Math.ceil(gameState.player.hp)}/${gameState.player.maxHp}`;
     document.getElementById('mpVal').textContent = `${gameState.mp}/${gameState.maxMp}`;
     document.getElementById('xpVal').textContent = `${gameState.xp}/${gameState.maxXp}`;
 }
@@ -442,11 +788,35 @@ function updateMinimap() {
     minimapCtx.lineWidth = 1;
     minimapCtx.strokeRect(0, 0, minimapCanvas.width, minimapCanvas.height);
 
-    // Draw player (center)
-    minimapCtx.fillStyle = '#0dde7c';
-    minimapCtx.beginPath();
-    minimapCtx.arc(minimapCanvas.width / 2, minimapCanvas.height / 2, 3, 0, Math.PI * 2);
-    minimapCtx.fill();
+    // Draw turrets on minimap
+    minimapCtx.fillStyle = '#c89b3c';
+    gameState.turrets.forEach(turret => {
+        const mmX = (turret.x / canvas.width) * minimapCanvas.width;
+        const mmY = (turret.y / canvas.height) * minimapCanvas.height;
+        minimapCtx.beginPath();
+        minimapCtx.arc(mmX, mmY, 3, 0, Math.PI * 2);
+        minimapCtx.fill();
+    });
+
+    // Draw enemies on minimap
+    minimapCtx.fillStyle = '#e84057';
+    gameState.enemies.forEach(enemy => {
+        const mmX = (enemy.x / canvas.width) * minimapCanvas.width;
+        const mmY = (enemy.y / canvas.height) * minimapCanvas.height;
+        minimapCtx.beginPath();
+        minimapCtx.arc(mmX, mmY, 2, 0, Math.PI * 2);
+        minimapCtx.fill();
+    });
+
+    // Draw player on minimap
+    if (gameState.player) {
+        minimapCtx.fillStyle = '#0dde7c';
+        const mmX = (gameState.player.x / canvas.width) * minimapCanvas.width;
+        const mmY = (gameState.player.y / canvas.height) * minimapCanvas.height;
+        minimapCtx.beginPath();
+        minimapCtx.arc(mmX, mmY, 4, 0, Math.PI * 2);
+        minimapCtx.fill();
+    }
 }
 
 function renderGame() {
@@ -471,19 +841,34 @@ function renderGame() {
         ctx.stroke();
     }
 
-    // Draw agent emoji in center
-    const agent = gameState.selectedAgent;
-    ctx.font = 'bold 120px Arial';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(agent.emoji, canvas.width / 2, canvas.height / 2);
+    // Draw turrets
+    gameState.turrets.forEach(turret => turret.draw(ctx));
 
-    // Draw game info
-    ctx.fillStyle = '#0dde7c';
-    ctx.font = '20px Orbitron';
+    // Draw enemies
+    gameState.enemies.forEach(enemy => enemy.draw(ctx));
+
+    // Draw projectiles
+    gameState.projectiles.forEach(proj => proj.draw(ctx));
+
+    // Draw player
+    if (gameState.player) {
+        gameState.player.draw(ctx);
+    }
+
+    // Draw enemy count
+    ctx.fillStyle = '#e84057';
+    ctx.font = '16px Orbitron';
     ctx.textAlign = 'left';
-    ctx.fillText(`WAVE ${gameState.wave}`, 20, 80);
-    ctx.fillText(`LEVEL ${gameState.level}`, 20, 110);
+    ctx.fillText(`ENEMIES: ${gameState.enemies.length}`, 20, 140);
+    ctx.fillText(`WAVE: ${gameState.wave}`, 20, 160);
+}
+
+function endGame() {
+    stopGameLoop();
+    gameState.gameStarted = false;
+    const stats = `GAME OVER\n\nWave: ${gameState.wave}\nKills: ${gameState.kills}\nGold: ${gameState.gold}\nLevel: ${gameState.level}`;
+    alert(stats);
+    goToMenu();
 }
 
 // ═══ KEYBOARD INPUT ═══
@@ -510,42 +895,39 @@ document.addEventListener('keyup', (e) => {
 });
 
 function useAbility(key) {
+    if (!gameState.selectedAgent) return;
+
     const agent = gameState.selectedAgent;
     const ability = agent.abilities.find(a => a.key === key);
     
     if (ability) {
-        // Visual feedback
         console.log(`Used ${ability.name}!`);
-        
-        // Damage/Heal logic would go here
-        if (gameState.xp < gameState.maxXp) {
-            gameState.xp += 5;
-        } else {
-            gameState.level++;
-            gameState.xp = 0;
-            gameState.maxXp += 20;
-            document.getElementById('levelStat').textContent = `LV ${gameState.level}`;
-        }
+        gameState.mp -= 10;
+        if (gameState.mp < 0) gameState.mp = 0;
     }
 }
 
 // ═══ MOUSE INPUT ═══
 canvas.addEventListener('click', (e) => {
-    if (!gameState.gameStarted) return;
+    if (!gameState.gameStarted || !gameState.player) return;
 
     const rect = canvas.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
 
-    // Attack logic would go here
-    gameState.kills++;
-    gameState.gold += 10;
-    document.getElementById('killStat').textContent = `⚔ ${gameState.kills}`;
-    document.getElementById('goldStat').textContent = `⚡ ${gameState.gold}`;
-});
+    // Attack closest enemy
+    let closestEnemy = null;
+    let closestDist = gameState.player.attackRange;
 
-// ═══ STATS OBJECT ═══
-// Fixed: agents stats are properties, not array
-AGENTS.forEach(agent => {
-    // Convert stats object for display if needed
+    gameState.enemies.forEach(enemy => {
+        const dist = gameState.player.distanceTo(enemy);
+        if (dist < closestDist) {
+            closestEnemy = enemy;
+            closestDist = dist;
+        }
+    });
+
+    if (closestEnemy) {
+        closestEnemy.hp -= gameState.player.attackDamage;
+    }
 });
